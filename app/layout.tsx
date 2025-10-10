@@ -4,6 +4,7 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import ClientErrorHandlerWrapper from "@/components/ClientErrorHandlerWrapper";
 
 export const metadata: Metadata = {
   title: "EduVox",
@@ -25,6 +26,7 @@ export default function RootLayout({
       </head>
       <body className="font-bricolage antialiased">
         <ClerkProvider appearance={{ variables: { colorPrimary: "#fe5933" } }}>
+          <ClientErrorHandlerWrapper />
           <Navbar />
           {children}
           <Footer />

@@ -625,13 +625,28 @@ export const initializeUserLifetimeStats = async (userId: string) => {
   const supabase = createSupabaseClient();
 
   try {
+    console.log(`🔄 Initializing lifetime stats for user: ${userId}`);
+
     // Count current companions
     const { count: companionsCount, error: companionsError } = await supabase
       .from("companions")
       .select("*", { count: "exact", head: true })
       .eq("author", userId);
 
-    if (companionsError) throw new Error(companionsError.message);
+    if (companionsError) {
+      console.error("Error counting companions:", companionsError);
+      Sentry.captureException(
+        new Error(`Failed to count companions: ${companionsError.message}`),
+        {
+          tags: {
+            function: "initializeUserLifetimeStats",
+            userId: userId,
+            step: "count_companions",
+          },
+        }
+      );
+      throw new Error(companionsError.message);
+    }
 
     // Count current sessions
     const { count: sessionsCount, error: sessionsError } = await supabase
@@ -639,7 +654,24 @@ export const initializeUserLifetimeStats = async (userId: string) => {
       .select("*", { count: "exact", head: true })
       .eq("user_id", userId);
 
-    if (sessionsError) throw new Error(sessionsError.message);
+    if (sessionsError) {
+      console.error("Error counting sessions:", sessionsError);
+      Sentry.captureException(
+        new Error(`Failed to count sessions: ${sessionsError.message}`),
+        {
+          tags: {
+            function: "initializeUserLifetimeStats",
+            userId: userId,
+            step: "count_sessions",
+          },
+        }
+      );
+      throw new Error(sessionsError.message);
+    }
+
+    console.log(
+      `📊 User ${userId} has ${companionsCount} companions and ${sessionsCount} sessions`
+    );
 
     // Insert initial record using upsert to handle race conditions
     const { error: insertError } = await supabase
@@ -652,12 +684,33 @@ export const initializeUserLifetimeStats = async (userId: string) => {
         },
         {
           onConflict: "user_id",
-          ignoreDuplicates: true,
+          ignoreDuplicates: false, // Always update to latest values
         }
       );
 
     if (insertError) {
-      console.error("Error initializing lifetime stats:", insertError);
+      console.error("Error upserting lifetime stats:", insertError);
+
+      // Log to Sentry with detailed context
+      Sentry.captureException(
+        new Error(
+          `Failed to initialize user lifetime stats: ${insertError.message}`
+        ),
+        {
+          tags: {
+            function: "initializeUserLifetimeStats",
+            userId: userId,
+            step: "upsert_stats",
+          },
+          extra: {
+            companionsCount,
+            sessionsCount,
+            errorCode: insertError.code,
+            errorMessage: insertError.message,
+          },
+        }
+      );
+
       // Don't throw error if it's just a duplicate key constraint
       if (
         !insertError.message.includes("duplicate key") &&
@@ -665,9 +718,22 @@ export const initializeUserLifetimeStats = async (userId: string) => {
       ) {
         throw new Error(insertError.message);
       }
+    } else {
+      console.log(
+        `✅ Successfully initialized lifetime stats for user: ${userId}`
+      );
     }
   } catch (error) {
-    console.error("Error in initializeUserLifetimeStats:", error);
+    console.error("Critical error in initializeUserLifetimeStats:", error);
+
+    Sentry.captureException(error, {
+      tags: {
+        function: "initializeUserLifetimeStats",
+        userId: userId,
+        severity: "critical",
+      },
+    });
+
     throw error;
   }
 };
@@ -677,7 +743,7 @@ const ensureUserLifetimeStatsExists = async (userId: string) => {
   const supabase = createSupabaseClient();
 
   try {
-    const { data, error } = await supabase
+    const { error } = await supabase
       .from("user_lifetime_stats")
       .select("user_id")
       .eq("user_id", userId)
@@ -722,24 +788,56 @@ export const incrementCompanionCount = async (userId: string) => {
     // Ensure the record exists before trying to update
     await ensureUserLifetimeStatsExists(userId);
 
-    const { error } = await supabase.rpc("increment_companion_count", {
-      user_id_param: userId,
-    });
+    // Try RPC first, but handle all possible failures
+    const { error: rpcError } = await supabase.rpc(
+      "increment_companion_count",
+      {
+        user_id_param: userId,
+      }
+    );
 
-    if (error) {
-      console.error("Error incrementing companion count:", error);
-      // Fallback: manual update
-      const { error: updateError } = await supabase
+    if (rpcError) {
+      console.error("RPC increment_companion_count failed:", rpcError);
+
+      // Fallback: Check if record exists and update manually
+      const { data: existingRecord, error: fetchError } = await supabase
         .from("user_lifetime_stats")
-        .update({
-          total_companions_created: supabase.rpc(
-            "increment_companion_count_fallback",
-            { user_id_param: userId }
-          ),
-        })
-        .eq("user_id", userId);
+        .select("total_companions_created")
+        .eq("user_id", userId)
+        .single();
 
-      if (updateError) throw new Error(updateError.message);
+      if (fetchError && fetchError.code === "PGRST116") {
+        // Record doesn't exist, create it
+        console.log(
+          "Creating new user_lifetime_stats record for companion count"
+        );
+        await initializeUserLifetimeStats(userId);
+      } else if (fetchError) {
+        console.error(
+          "Error fetching user stats for companion count:",
+          fetchError
+        );
+        throw new Error(`Failed to fetch user stats: ${fetchError.message}`);
+      } else {
+        // Record exists, update manually
+        const { error: updateError } = await supabase
+          .from("user_lifetime_stats")
+          .update({
+            total_companions_created:
+              (existingRecord.total_companions_created || 0) + 1,
+          })
+          .eq("user_id", userId);
+
+        if (updateError) {
+          console.error(
+            "Manual update failed for companion count:",
+            updateError
+          );
+          throw new Error(
+            `Failed to update companion count: ${updateError.message}`
+          );
+        }
+      }
     }
   } catch (error) {
     console.error("Error in incrementCompanionCount:", error);
@@ -763,29 +861,49 @@ export const incrementSessionCount = async (userId: string) => {
     // Ensure the record exists before trying to update
     await ensureUserLifetimeStatsExists(userId);
 
-    const { error } = await supabase.rpc("increment_session_count", {
+    // Try RPC first, but handle all possible failures
+    const { error: rpcError } = await supabase.rpc("increment_session_count", {
       user_id_param: userId,
     });
 
-    if (error) {
-      console.error("Error incrementing session count:", error);
-      // Fallback: manual update with current value + 1
-      const { data: current, error: fetchError } = await supabase
+    if (rpcError) {
+      console.error("RPC increment_session_count failed:", rpcError);
+
+      // Fallback: Check if record exists and update manually
+      const { data: existingRecord, error: fetchError } = await supabase
         .from("user_lifetime_stats")
         .select("total_sessions_completed")
         .eq("user_id", userId)
         .single();
 
-      if (!fetchError && current) {
+      if (fetchError && fetchError.code === "PGRST116") {
+        // Record doesn't exist, create it
+        console.log(
+          "Creating new user_lifetime_stats record for session count"
+        );
+        await initializeUserLifetimeStats(userId);
+      } else if (fetchError) {
+        console.error(
+          "Error fetching user stats for session count:",
+          fetchError
+        );
+        throw new Error(`Failed to fetch user stats: ${fetchError.message}`);
+      } else {
+        // Record exists, update manually
         const { error: updateError } = await supabase
           .from("user_lifetime_stats")
           .update({
             total_sessions_completed:
-              (current.total_sessions_completed || 0) + 1,
+              (existingRecord.total_sessions_completed || 0) + 1,
           })
           .eq("user_id", userId);
 
-        if (updateError) throw new Error(updateError.message);
+        if (updateError) {
+          console.error("Manual update failed for session count:", updateError);
+          throw new Error(
+            `Failed to update session count: ${updateError.message}`
+          );
+        }
       }
     }
   } catch (error) {
@@ -853,15 +971,39 @@ export const checkMonthlyConversationLimit = async (
     );
 
     if (error) {
-      console.error("Error checking monthly conversations:", error);
-      return false;
+      console.error("RPC check_and_reset_monthly_conversations failed:", error);
+
+      // If RPC fails, be generous and allow the conversation
+      // Log the error for monitoring but don't block the user
+      Sentry.captureException(
+        new Error(`Monthly conversation check failed: ${error.message}`),
+        {
+          tags: {
+            function: "checkMonthlyConversationLimit",
+            userId: userId,
+          },
+          extra: {
+            rpcError: error.message,
+            errorCode: error.code,
+            fallbackAction: "allowing_conversation",
+          },
+        }
+      );
+
+      return true; // Allow conversation when RPC fails
     }
 
     const currentCount = data || 0;
     return currentCount < limit;
   } catch (error) {
     console.error("Error in checkMonthlyConversationLimit:", error);
-    return false;
+    Sentry.captureException(error, {
+      tags: {
+        function: "checkMonthlyConversationLimit",
+        userId: userId,
+      },
+    });
+    return true; // Allow conversation when there's an unexpected error
   }
 };
 
@@ -879,13 +1021,35 @@ export const getMonthlyConversationCount = async (
     );
 
     if (error) {
-      console.error("Error getting monthly conversation count:", error);
+      console.error("RPC check_and_reset_monthly_conversations failed:", error);
+
+      // Log error but return 0 (safe fallback)
+      Sentry.captureException(
+        new Error(`Get monthly conversation count failed: ${error.message}`),
+        {
+          tags: {
+            function: "getMonthlyConversationCount",
+            userId: userId,
+          },
+          extra: {
+            rpcError: error.message,
+            errorCode: error.code,
+          },
+        }
+      );
+
       return 0;
     }
 
     return data || 0;
   } catch (error) {
     console.error("Error in getMonthlyConversationCount:", error);
+    Sentry.captureException(error, {
+      tags: {
+        function: "getMonthlyConversationCount",
+        userId: userId,
+      },
+    });
     return 0;
   }
 };
@@ -896,14 +1060,39 @@ export const incrementMonthlyConversations = async (
   const supabase = createSupabaseClient();
 
   try {
-    const { error } = await supabase.rpc("increment_monthly_conversations", {
-      user_id_param: userId,
-    });
+    // Try RPC first, but handle all possible failures
+    const { error: rpcError } = await supabase.rpc(
+      "increment_monthly_conversations",
+      {
+        user_id_param: userId,
+      }
+    );
 
-    if (error) {
-      console.error("Error incrementing monthly conversations:", error);
+    if (rpcError) {
+      console.error("RPC increment_monthly_conversations failed:", rpcError);
+
+      // Log the error but don't fail - this is not critical for user experience
+      Sentry.captureException(
+        new Error(`Monthly conversation increment failed: ${rpcError.message}`),
+        {
+          tags: {
+            function: "incrementMonthlyConversations",
+            userId: userId,
+          },
+          extra: {
+            rpcError: rpcError.message,
+            errorCode: rpcError.code,
+          },
+        }
+      );
     }
   } catch (error) {
     console.error("Error in incrementMonthlyConversations:", error);
+    Sentry.captureException(error, {
+      tags: {
+        function: "incrementMonthlyConversations",
+        userId: userId,
+      },
+    });
   }
 };
