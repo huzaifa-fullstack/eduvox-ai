@@ -644,20 +644,25 @@ export const initializeUserLifetimeStats = async (userId: string) => {
     // Insert initial record using upsert to handle race conditions
     const { error: insertError } = await supabase
       .from("user_lifetime_stats")
-      .upsert({
-        user_id: userId,
-        total_companions_created: companionsCount || 0,
-        total_sessions_completed: sessionsCount || 0,
-      }, { 
-        onConflict: 'user_id',
-        ignoreDuplicates: true 
-      });
+      .upsert(
+        {
+          user_id: userId,
+          total_companions_created: companionsCount || 0,
+          total_sessions_completed: sessionsCount || 0,
+        },
+        {
+          onConflict: "user_id",
+          ignoreDuplicates: true,
+        }
+      );
 
     if (insertError) {
       console.error("Error initializing lifetime stats:", insertError);
       // Don't throw error if it's just a duplicate key constraint
-      if (!insertError.message.includes('duplicate key') && 
-          !insertError.message.includes('already exists')) {
+      if (
+        !insertError.message.includes("duplicate key") &&
+        !insertError.message.includes("already exists")
+      ) {
         throw new Error(insertError.message);
       }
     }
@@ -670,7 +675,7 @@ export const initializeUserLifetimeStats = async (userId: string) => {
 // Helper function to ensure user lifetime stats record exists
 const ensureUserLifetimeStatsExists = async (userId: string) => {
   const supabase = createSupabaseClient();
-  
+
   try {
     const { data, error } = await supabase
       .from("user_lifetime_stats")
@@ -686,13 +691,13 @@ const ensureUserLifetimeStatsExists = async (userId: string) => {
       console.error("Error checking user lifetime stats:", error);
       Sentry.captureException(error, {
         tags: {
-          function: 'ensureUserLifetimeStatsExists',
-          userId: userId
+          function: "ensureUserLifetimeStatsExists",
+          userId: userId,
         },
         extra: {
           errorCode: error.code,
-          errorMessage: error.message
-        }
+          errorMessage: error.message,
+        },
       });
       throw new Error(error.message);
     }
@@ -700,10 +705,10 @@ const ensureUserLifetimeStatsExists = async (userId: string) => {
     console.error("Critical error in ensureUserLifetimeStatsExists:", error);
     Sentry.captureException(error, {
       tags: {
-        function: 'ensureUserLifetimeStatsExists',
+        function: "ensureUserLifetimeStatsExists",
         userId: userId,
-        severity: 'critical'
-      }
+        severity: "critical",
+      },
     });
     throw error;
   }
@@ -740,12 +745,12 @@ export const incrementCompanionCount = async (userId: string) => {
     console.error("Error in incrementCompanionCount:", error);
     Sentry.captureException(error, {
       tags: {
-        function: 'incrementCompanionCount',
-        userId: userId
+        function: "incrementCompanionCount",
+        userId: userId,
       },
       extra: {
-        errorMessage: error instanceof Error ? error.message : 'Unknown error'
-      }
+        errorMessage: error instanceof Error ? error.message : "Unknown error",
+      },
     });
   }
 };
@@ -787,12 +792,12 @@ export const incrementSessionCount = async (userId: string) => {
     console.error("Error in incrementSessionCount:", error);
     Sentry.captureException(error, {
       tags: {
-        function: 'incrementSessionCount',
-        userId: userId
+        function: "incrementSessionCount",
+        userId: userId,
       },
       extra: {
-        errorMessage: error instanceof Error ? error.message : 'Unknown error'
-      }
+        errorMessage: error instanceof Error ? error.message : "Unknown error",
+      },
     });
   }
 };
