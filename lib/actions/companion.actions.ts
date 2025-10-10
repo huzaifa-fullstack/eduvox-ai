@@ -2,6 +2,7 @@
 
 import { auth } from "@clerk/nextjs/server";
 import { createSupabaseClient } from "../supabase";
+import * as Sentry from "@sentry/nextjs";
 
 // Default companions for unauthenticated users
 const DEFAULT_COMPANIONS = [
@@ -640,21 +641,70 @@ export const initializeUserLifetimeStats = async (userId: string) => {
 
     if (sessionsError) throw new Error(sessionsError.message);
 
-    // Insert initial record
+    // Insert initial record using upsert to handle race conditions
     const { error: insertError } = await supabase
       .from("user_lifetime_stats")
-      .insert({
+      .upsert({
         user_id: userId,
         total_companions_created: companionsCount || 0,
         total_sessions_completed: sessionsCount || 0,
+      }, { 
+        onConflict: 'user_id',
+        ignoreDuplicates: true 
       });
 
     if (insertError) {
       console.error("Error initializing lifetime stats:", insertError);
-      throw new Error(insertError.message);
+      // Don't throw error if it's just a duplicate key constraint
+      if (!insertError.message.includes('duplicate key') && 
+          !insertError.message.includes('already exists')) {
+        throw new Error(insertError.message);
+      }
     }
   } catch (error) {
     console.error("Error in initializeUserLifetimeStats:", error);
+    throw error;
+  }
+};
+
+// Helper function to ensure user lifetime stats record exists
+const ensureUserLifetimeStatsExists = async (userId: string) => {
+  const supabase = createSupabaseClient();
+  
+  try {
+    const { data, error } = await supabase
+      .from("user_lifetime_stats")
+      .select("user_id")
+      .eq("user_id", userId)
+      .single();
+
+    if (error && error.code === "PGRST116") {
+      // Record doesn't exist, create it
+      console.log(`Creating lifetime stats record for user: ${userId}`);
+      await initializeUserLifetimeStats(userId);
+    } else if (error) {
+      console.error("Error checking user lifetime stats:", error);
+      Sentry.captureException(error, {
+        tags: {
+          function: 'ensureUserLifetimeStatsExists',
+          userId: userId
+        },
+        extra: {
+          errorCode: error.code,
+          errorMessage: error.message
+        }
+      });
+      throw new Error(error.message);
+    }
+  } catch (error) {
+    console.error("Critical error in ensureUserLifetimeStatsExists:", error);
+    Sentry.captureException(error, {
+      tags: {
+        function: 'ensureUserLifetimeStatsExists',
+        userId: userId,
+        severity: 'critical'
+      }
+    });
     throw error;
   }
 };
@@ -664,6 +714,9 @@ export const incrementCompanionCount = async (userId: string) => {
   const supabase = createSupabaseClient();
 
   try {
+    // Ensure the record exists before trying to update
+    await ensureUserLifetimeStatsExists(userId);
+
     const { error } = await supabase.rpc("increment_companion_count", {
       user_id_param: userId,
     });
@@ -685,6 +738,15 @@ export const incrementCompanionCount = async (userId: string) => {
     }
   } catch (error) {
     console.error("Error in incrementCompanionCount:", error);
+    Sentry.captureException(error, {
+      tags: {
+        function: 'incrementCompanionCount',
+        userId: userId
+      },
+      extra: {
+        errorMessage: error instanceof Error ? error.message : 'Unknown error'
+      }
+    });
   }
 };
 
@@ -693,6 +755,9 @@ export const incrementSessionCount = async (userId: string) => {
   const supabase = createSupabaseClient();
 
   try {
+    // Ensure the record exists before trying to update
+    await ensureUserLifetimeStatsExists(userId);
+
     const { error } = await supabase.rpc("increment_session_count", {
       user_id_param: userId,
     });
@@ -720,6 +785,15 @@ export const incrementSessionCount = async (userId: string) => {
     }
   } catch (error) {
     console.error("Error in incrementSessionCount:", error);
+    Sentry.captureException(error, {
+      tags: {
+        function: 'incrementSessionCount',
+        userId: userId
+      },
+      extra: {
+        errorMessage: error instanceof Error ? error.message : 'Unknown error'
+      }
+    });
   }
 };
 
