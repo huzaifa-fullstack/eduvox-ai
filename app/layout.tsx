@@ -5,6 +5,8 @@ import "./globals.css";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import ClientErrorHandlerWrapper from "@/components/ClientErrorHandlerWrapper";
+import ClerkErrorInterceptor from "@/components/ClerkErrorInterceptor";
+import ClerkServiceWorkerRegistration from "@/components/ClerkServiceWorkerRegistration";
 
 export const metadata: Metadata = {
   title: "EduVox",
@@ -27,6 +29,8 @@ export default function RootLayout({
       <body className="font-bricolage antialiased">
         <ClerkProvider appearance={{ variables: { colorPrimary: "#fe5933" } }}>
           <ClientErrorHandlerWrapper />
+          <ClerkErrorInterceptor />
+          <ClerkServiceWorkerRegistration />
           <Navbar />
           {children}
           <Footer />
