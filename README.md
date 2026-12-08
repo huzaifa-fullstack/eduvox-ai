@@ -1,4 +1,8 @@
-# 🎓 EduVox AI – AI-Powered Educational Voice Companion Platform
+<img src="public/brand/eduvox-mark.svg" alt="EduVox AI logo" width="64" align="left" />
+
+# EduVox AI – AI-Powered Educational Voice Companion Platform
+
+<br clear="left"/>
 
 ![EduVox AI](https://img.shields.io/badge/EduVox-AI%20Powered%20Education-blue?style=for-the-badge)
 ![Next.js](https://img.shields.io/badge/Next.js-black?style=for-the-badge&logo=next.js&logoColor=white)
