@@ -1,0 +1,35 @@
+<svg width="64" height="64" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="primaryGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E40AF" stop-opacity="1" />
+      <stop offset="100%" stop-color="#3B82F6" stop-opacity="1" />
+    </linearGradient>
+    <linearGradient id="secondaryGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="1" />
+      <stop offset="100%" stop-color="#06B6D4" stop-opacity="1" />
+    </linearGradient>
+  </defs>
+  <g transform="translate(1, 0)">
+    <path
+      d="M4 8 L20 4 Q28 6, 28 16 Q28 26, 20 28 L4 24 Q0 20, 0 16 Q0 12, 4 8 Z"
+      fill="url(#primaryGradient)"
+    />
+    <path
+      d="M6 16 Q12 10, 18 16 Q24 22, 30 16"
+      stroke="url(#secondaryGradient)"
+      stroke-width="2.5"
+      fill="none"
+      opacity="0.9"
+    />
+    <path
+      d="M8 16 Q12 12, 16 16 Q20 20, 24 16"
+      stroke="#FFFFFF"
+      stroke-width="2"
+      fill="none"
+      opacity="0.7"
+    />
+    <circle cx="10" cy="12" r="1.5" fill="#FFFFFF" opacity="0.8" />
+    <circle cx="14" cy="10" r="1" fill="url(#secondaryGradient)" opacity="0.9" />
+    <circle cx="18" cy="12" r="1.2" fill="#FFFFFF" opacity="0.6" />
+  </g>
+</svg>
