@@ -19,7 +19,7 @@ jobs:
       - name: 📦 Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "18"
+          node-version: "20"
           cache: "npm"
 
       - name: 🔧 Install Dependencies
@@ -62,7 +62,7 @@ jobs:
       - name: 📦 Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "18"
+          node-version: "20"
           cache: "npm"
 
       - name: 🔧 Install Dependencies
@@ -74,52 +74,3 @@ jobs:
 
       - name: 🔍 Check for Outdated Packages
         run: npm outdated || true
-
-  # 🚀 DEPLOYMENT
-  deploy:
-    name: Deploy to Vercel
-    needs: [quality-check, security-audit]
-    runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-
-    steps:
-      - name: 📥 Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: 🚀 Deploy to Vercel (Production)
-        uses: amondnet/vercel-action@v25
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
-          vercel-args: "--prod"
-          working-directory: ./
-
-      - name: 📝 Deployment Success Notification
-        run: |
-          echo "🎉 EduVox AI deployed successfully to production!"
-          echo "🌐 URL: https://eduvox-ai.vercel.app"
-
-  # 🔄 PREVIEW DEPLOYMENT (for PRs)
-  preview-deploy:
-    name: Preview Deployment
-    needs: [quality-check]
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
-
-    steps:
-      - name: 📥 Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: 🔍 Deploy Preview to Vercel
-        uses: amondnet/vercel-action@v25
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
-          working-directory: ./
-
-      - name: 📝 Preview URL Comment
-        run: |
-          echo "🔍 Preview deployment ready for testing!"
-          echo "Check the Vercel deployment for preview URL"
